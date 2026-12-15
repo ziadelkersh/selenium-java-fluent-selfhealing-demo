@@ -173,13 +173,13 @@ a way to never notice that the application changed.
 
 Four small classes, and it is worth knowing what each one holds.
 
-**`SelfHealingLocator`** — data only. A `name` (used in messages and in the report) and
+**`SelfHealingLocator`**: data only. A `name` (used in messages and in the report) and
 an ordered `List<By>`. `of(name, primary, fallbacks...)` builds it. `primary()` returns
 the first strategy. `withPrimaryReplacedBy(By)` returns a copy with a different first
 strategy, which is how the "the front end renamed the id" scenario is produced without
 touching the page class.
 
-**`LocatorResolver`** — the algorithm, in four steps:
+**`LocatorResolver`**: the algorithm, in four steps:
 
 1. Split the total wait across the strategies:
    `perStrategy = max(total / count, 2s)`. With four strategies and a 10 second wait,
@@ -193,12 +193,12 @@ touching the page class.
    and **every strategy tried, in order**, so the failure message says what the test
    was looking for.
 
-**`HealingEvent`** — a Java record with four fields:
+**`HealingEvent`**: a Java record with four fields:
 `locatorName`, `usedStrategy` (what worked), `brokenStrategy` (the primary that did not)
 and `fallbackIndex` (1 for the first fallback, 2 for the second). Its `toString()` is
 the line printed in the console report.
 
-**`HealingReport`** — a static list of those events, with `reset()`, `events()`,
+**`HealingReport`**: a static list of those events, with `reset()`, `events()`,
 `isHealed(name)` and `summary()`. Static because it describes the run, not a page; reset
 per test in `BaseTest` so one test cannot see another's healings.
 
@@ -335,8 +335,8 @@ public CheckboxesPage checkboxes() {
 ```
 
 3. If the page needs a browser action that `Browser` does not have yet (say
-   `isChecked`), add that method to `Browser` — it is the only class allowed to touch
-   WebDriver — and use it from the page.
+   `isChecked`), add that method to `Browser`, it is the only class allowed to touch
+   WebDriver, and use it from the page.
 
 ### A new locator strategy
 
@@ -374,14 +374,14 @@ Requirements: JDK 17, Maven, Chrome. Selenium Manager fetches the driver.
 `.github/workflows/ci.yml`, triggered on every push to `main`, on every pull request
 and by hand from the Actions tab:
 
-1. **`actions/checkout@v4`** — the repository at the pushed commit.
-2. **`actions/setup-java@v4`** — Temurin JDK 17, with the Maven dependency cache keyed
+1. **`actions/checkout@v4`**: the repository at the pushed commit.
+2. **`actions/setup-java@v4`**: Temurin JDK 17, with the Maven dependency cache keyed
    on `pom.xml`, so a run that does not change dependencies restores them in seconds.
-3. **`mvn -B -ntp verify -Dheadless=true -Dbrowser=chrome`** — compiles, then runs the
+3. **`mvn -B -ntp verify -Dheadless=true -Dbrowser=chrome`**: compiles, then runs the
    five tests in a headless Chrome that is preinstalled on the runner. `-B` is batch
    mode (no progress bars in the log), `-ntp` drops the download progress noise.
    Selenium Manager downloads the matching driver on the first run.
-4. **`actions/upload-artifact@v4`** — `target/surefire-reports/` (the per-test XML and
+4. **`actions/upload-artifact@v4`**: `target/surefire-reports/` (the per-test XML and
    the text summary) is uploaded with `if: always()`, so a red run still hands over the
    stack trace. Kept for 14 days.
 
