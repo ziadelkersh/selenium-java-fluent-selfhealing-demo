@@ -97,7 +97,7 @@ the file is on the classpath and being read.
 | Run | Commit | Result | Notes |
 | --- | --- | --- | --- |
 | #1 | 35c8119 | green | first run on a clean Ubuntu runner: JDK 17, headless Chrome, 5 tests, 0 failures |
-| #2 | REFACTOR_SHA | green | refactor: one config seam, no literals in tests |
+| #7 | 4486e1b | green | one config seam, no literals in tests |
 
 ### Things I would do differently
 
