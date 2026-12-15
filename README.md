@@ -29,20 +29,21 @@ Selenium Manager on the first run.
 var secureArea = DemoSite.open(browser)
         .home()
         .formAuthentication()
-        .withUsername("tomsmith")
-        .withPassword("SuperSecretPassword!")
+        .withCredentials(Credentials.standard())
         .submit();
 
-assertTrue(secureArea.flashMessage().contains("You logged into a secure area!"));
+assertTrue(secureArea.flashMessage().contains(SecureAreaPage.LOGGED_IN_FLASH));
 ```
+
+The account is read from `framework.properties`, and the wording of the banner belongs
+to `SecureAreaPage`. A test holds neither.
 
 And the self-healing case, where the page has been renamed underneath the test:
 
 ```java
 var secureArea = DemoSite.open(browser)
         .loginPage(LoginSelectors.afterFrontEndChange())   // primary id no longer exists
-        .withUsername("tomsmith")
-        .withPassword("SuperSecretPassword!")
+        .withCredentials(Credentials.standard())
         .submit();                                          // still works, and says how
 
 assertTrue(HealingReport.isHealed("login.username"));
@@ -80,7 +81,7 @@ SelfHealingLocator.of("login.username",
 `LocatorResolver` then:
 
 1. tries each strategy in order, giving each one a slice of the total wait
-   (10 seconds split across the strategies, minimum 2 seconds each);
+   (`waitSeconds` split across the strategies, never less than `minPerStrategySeconds`);
 2. treats "not found yet" and "stale" as "keep trying", exactly like a normal
    explicit wait;
 3. when a fallback is what worked, records a `HealingEvent` with the locator name,
@@ -101,8 +102,11 @@ A locator with no such alternative should not be given invented ones.
 selenium-java-fluent-demo/
 ├── .github/workflows/ci.yml
 ├── pom.xml
+├── src/main/resources/framework.properties   every value a run reads (the config seam)
 ├── src/main/java/com/ziad/seleniumdemo/
 │   ├── core/Browser.java              the only class that touches WebDriver
+│   ├── core/Config.java               reads framework.properties; -D and env override it
+│   ├── core/Credentials.java          a username and password, from the config
 │   ├── core/SelfHealingLocator.java   a named locator with ordered strategies
 │   ├── core/LocatorResolver.java      tries them in order, records what worked
 │   ├── core/HealingEvent.java         one healing, as a record
@@ -111,12 +115,17 @@ selenium-java-fluent-demo/
 │                                      SecureAreaPage, DynamicLoadingPage, DropdownPage,
 │                                      LoginSelectors
 └── src/test/java/com/ziad/seleniumdemo/
-    ├── BaseTest.java                  one browser per test, clean report per test
+    ├── BaseTest.java                  one browser per test, clean report per test, signIn()
     ├── FormAuthenticationTest.java
     ├── SelfHealingTest.java
     ├── DynamicLoadingTest.java
     └── DropdownTest.java
 ```
+
+Every page class declares its route once (`public static final String PATH = "/login";`)
+and its own application text as constants, so a test names the fact rather than the
+string. `NOTES.md` has the three recipes: where a new test, a new page and a new config
+value go.
 
 ## Tests
 
@@ -128,8 +137,9 @@ selenium-java-fluent-demo/
 | `DynamicLoadingTest.waitsForTheElementThatAppearsLater` | Waits for an element that only exists after loading, with no fixed sleep |
 | `DropdownTest.selectsAnOptionByVisibleText` | Selecting by visible text updates the select |
 
-The login account is the one the demo site publishes on its own page
-(`tomsmith` / `SuperSecretPassword!`). No real credentials anywhere.
+The login account is the one the demo site publishes on its own page. It lives in
+`framework.properties` and is reached as `Credentials.standard()`, so no test carries a
+credential. No real credentials anywhere.
 
 ## Running it
 
@@ -140,7 +150,12 @@ mvn test                          # all five, headless
 mvn test -Dheadless=false         # watch the browser
 mvn test -Dbrowser=firefox        # Firefox instead of Chrome
 mvn test -Dtest=SelfHealingTest   # one class
+mvn test -DbaseUrl=https://the-internet.herokuapp.com   # any key from the config
 ```
+
+Every default is in `src/main/resources/framework.properties`. A `-Dkey=value` (or the
+environment variable `KEY_VALUE`) overrides it for one run without editing the file:
+system property, then environment variable, then the file.
 
 Each test prints its self-healing report at the end, so a healed locator is visible
 in the console even when the test passes:

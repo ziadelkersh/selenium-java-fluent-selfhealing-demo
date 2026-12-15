@@ -6,6 +6,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.ziad.seleniumdemo.pages.DemoSite;
+import com.ziad.seleniumdemo.pages.DynamicLoadingPage;
 
 class DynamicLoadingTest extends BaseTest {
 
@@ -17,6 +18,7 @@ class DynamicLoadingTest extends BaseTest {
                 .dynamicLoading()
                 .start();
 
-        assertEquals("Hello World!", page.finishText(), "the finished element should show its text");
+        assertEquals(DynamicLoadingPage.FINISH_TEXT, page.finishText(),
+                "the finished element should show its text");
     }
 }

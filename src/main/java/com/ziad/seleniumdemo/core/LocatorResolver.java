@@ -23,10 +23,12 @@ import org.openqa.selenium.support.ui.WebDriverWait;
  *       passes, but the healing is written down and can be asserted on.</li>
  *   <li>If nothing works, fail with every strategy that was tried, in the message.</li>
  * </ol>
+ *
+ * <p>The per-strategy floor comes from {@code minPerStrategySeconds} in the config.
  */
 public final class LocatorResolver {
 
-    private static final Duration MINIMUM_PER_STRATEGY = Duration.ofSeconds(2);
+    private static final Duration MINIMUM_PER_STRATEGY = Config.minPerStrategy();
 
     private LocatorResolver() {
     }
@@ -59,6 +61,20 @@ public final class LocatorResolver {
         throw new NoSuchElementException(
                 "Locator '%s' did not resolve. Strategies tried, in order: %s"
                         .formatted(locator.name(), strategies));
+    }
+
+    /**
+     * Whether any strategy matches right now, without waiting. Used for the "is this on
+     * the page at all" questions, which should not record healing: nothing was healed,
+     * the element was simply looked for.
+     */
+    public static boolean isPresent(WebDriver driver, SelfHealingLocator locator) {
+        for (By strategy : locator.strategies()) {
+            if (!driver.findElements(strategy).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Duration perStrategyTimeout(Duration totalWait, int strategyCount) {

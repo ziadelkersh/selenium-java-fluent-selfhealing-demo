@@ -11,6 +11,12 @@ import com.ziad.seleniumdemo.core.SelfHealingLocator;
  */
 public final class DynamicLoadingPage {
 
+    /** The route of the example this page drives. */
+    public static final String PATH = "/dynamic_loading/1";
+
+    /** What the page shows once its load has finished. */
+    public static final String FINISH_TEXT = "Hello World!";
+
     private static final SelfHealingLocator EXAMPLE_ONE = SelfHealingLocator.of(
             "dynamicLoading.exampleOne",
             By.cssSelector("a[href='/dynamic_loading/1']"),
@@ -40,6 +46,6 @@ public final class DynamicLoadingPage {
 
     /** Waits for the element that only exists after the load finishes. */
     public String finishText() {
-        return browser.waitForTextContaining(FINISH, "Hello World!");
+        return browser.waitForTextContaining(FINISH, FINISH_TEXT);
     }
 }

@@ -7,9 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import com.ziad.seleniumdemo.core.Credentials;
 import com.ziad.seleniumdemo.core.HealingReport;
 import com.ziad.seleniumdemo.pages.DemoSite;
 import com.ziad.seleniumdemo.pages.LoginSelectors;
+import com.ziad.seleniumdemo.pages.SecureAreaPage;
 
 class SelfHealingTest extends BaseTest {
 
@@ -18,11 +20,10 @@ class SelfHealingTest extends BaseTest {
     void renamedIdIsHealedByFallback() {
         var secureArea = DemoSite.open(browser)
                 .loginPage(LoginSelectors.afterFrontEndChange())
-                .withUsername("tomsmith")
-                .withPassword("SuperSecretPassword!")
+                .withCredentials(Credentials.standard())
                 .submit();
 
-        assertTrue(secureArea.flashMessage().contains("You logged into a secure area!"),
+        assertTrue(secureArea.flashMessage().contains(SecureAreaPage.LOGGED_IN_FLASH),
                 "the login should still work even though the primary id no longer exists");
 
         assertTrue(HealingReport.isHealed("login.username"),

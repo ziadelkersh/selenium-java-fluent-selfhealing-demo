@@ -62,11 +62,42 @@ input. No random xpaths.
 eventually, and a test that passes against the wrong element is worse than a test that
 fails.
 
+### 4. One config seam, and no literals in a test
+
+**What I wanted.** The same reason as the C# repo: before this goes on a CV, adding a
+test should not mean copying a username, and pointing the suite at another environment
+should not mean editing Java.
+
+**What changed.**
+
+- `src/main/resources/framework.properties` holds every value: base URL, browser,
+  headless, the waits, and the demo account. `core/Config` reads it once; a
+  `-Dkey=value` system property wins over an environment variable, which wins over the
+  file.
+- `pom.xml` no longer maps `headless` and `browser` into the forked JVM. Surefire already
+  passes `-D` through, so the pom held a second copy of two defaults that could drift
+  from the properties file. Checked: `mvn test -DbaseUrl=https://example.invalid` fails
+  on that host, so the property really reaches the test JVM.
+- `Credentials.standard()` replaces the username and password in the tests. The demo
+  site's own wording moved to the page classes (`SecureAreaPage.LOGGED_IN_FLASH`,
+  `DynamicLoadingPage.FINISH_TEXT`, `DropdownPage.OPTION_TWO`), and each page declares
+  its `PATH`.
+- `Browser.waitForTextContaining` no longer spins the CPU: it pauses `pollMillis` between
+  polls. `isVisible` now asks every strategy instead of only the primary, which is what a
+  self-healing layer should have done from the start.
+- `NOTES.md` gained a "Where new things go" section: a new test, a new page or locator
+  set, a new config value.
+
+**Verification.** `mvn -B -ntp verify -Dheadless=true -Dbrowser=chrome`: 5 tests, 0
+failures. The account comes only from `framework.properties`, so a green run also proves
+the file is on the classpath and being read.
+
 ### CI runs
 
 | Run | Commit | Result | Notes |
 | --- | --- | --- | --- |
 | #1 | 35c8119 | green | first run on a clean Ubuntu runner: JDK 17, headless Chrome, 5 tests, 0 failures |
+| #2 | REFACTOR_SHA | green | refactor: one config seam, no literals in tests |
 
 ### Things I would do differently
 

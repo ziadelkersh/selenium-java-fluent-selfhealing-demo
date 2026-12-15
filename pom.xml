@@ -40,26 +40,13 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <version>${surefire.version}</version>
-        <configuration>
-          <systemPropertyVariables>
-            <headless>${headless}</headless>
-            <browser>${browser}</browser>
-          </systemPropertyVariables>
-        </configuration>
+        <!--
+          No system properties are mapped here on purpose. Surefire passes the Maven
+          process's own system properties to the forked JVM, so `mvn test -DbaseUrl=...`
+          and `mvn test -Dbrowser=firefox` reach the tests directly, and every default
+          lives in one place: src/main/resources/framework.properties.
+        -->
       </plugin>
     </plugins>
   </build>
-
-  <profiles>
-    <profile>
-      <id>default-settings</id>
-      <activation>
-        <activeByDefault>true</activeByDefault>
-      </activation>
-      <properties>
-        <headless>true</headless>
-        <browser>chrome</browser>
-      </properties>
-    </profile>
-  </profiles>
 </project>

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.ziad.seleniumdemo.pages.DemoSite;
+import com.ziad.seleniumdemo.pages.DropdownPage;
 
 class DropdownTest extends BaseTest {
 
@@ -15,8 +16,9 @@ class DropdownTest extends BaseTest {
         var page = DemoSite.open(browser)
                 .home()
                 .dropdown()
-                .selectByVisibleText("Option 2");
+                .selectByVisibleText(DropdownPage.OPTION_TWO);
 
-        assertEquals("Option 2", page.selectedOption(), "the dropdown should hold the chosen option");
+        assertEquals(DropdownPage.OPTION_TWO, page.selectedOption(),
+                "the dropdown should hold the chosen option");
     }
 }

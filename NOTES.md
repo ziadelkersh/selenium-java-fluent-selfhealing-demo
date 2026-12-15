@@ -23,12 +23,14 @@ needed is written down instead of being swallowed.
 src/main/java/com/ziad/seleniumdemo/
 ├── core/
 │   ├── Browser.java              all WebDriver calls live here, nothing else
+│   ├── Config.java               every value a run can change
+│   ├── Credentials.java          a username and password, from the config
 │   ├── SelfHealingLocator.java   name + ordered strategies
 │   ├── LocatorResolver.java      the try-in-order logic
 │   ├── HealingEvent.java         one healing (record)
 │   └── HealingReport.java        all healings in the run
 └── pages/
-    ├── DemoSite.java             entry point, holds the base URL
+    ├── DemoSite.java             entry point; the base URL comes from Config
     ├── HomePage.java             links to the example pages
     ├── FormAuthenticationPage.java
     ├── SecureAreaPage.java
@@ -36,8 +38,10 @@ src/main/java/com/ziad/seleniumdemo/
     ├── DropdownPage.java
     └── LoginSelectors.java       the login locators, swappable as a set
 
+src/main/resources/framework.properties   every value a run reads (the config seam)
+
 src/test/java/com/ziad/seleniumdemo/
-├── BaseTest.java                 browser per test, report reset per test
+├── BaseTest.java                 browser per test, clean report per test, signIn()
 ├── FormAuthenticationTest.java
 ├── SelfHealingTest.java
 ├── DynamicLoadingTest.java
@@ -147,9 +151,9 @@ SelfHealingLocator.of("login.username",
 
 When any test does `browser.type(selectors.username(), "tomsmith")`:
 
-1. `Browser.element(locator)` calls `LocatorResolver.resolve(driver, locator, 10s)`.
-2. The resolver splits the wait: 10 seconds across 4 strategies, but never less than
-   2 seconds each, so 2.5 seconds per strategy here.
+1. `Browser.element(locator)` calls `LocatorResolver.resolve(driver, locator, waitSeconds)`.
+2. The resolver splits the wait: `waitSeconds` across 4 strategies, but never less
+   than `minPerStrategySeconds` each, so 2.5 seconds per strategy with the defaults.
 3. It tries `By.id("username")` in a `WebDriverWait` that ignores
    `NoSuchElementException` and `StaleElementReferenceException`. Those two
    exceptions are the page saying "not ready yet", not "give up".
@@ -182,8 +186,9 @@ touching the page class.
 **`LocatorResolver`**: the algorithm, in four steps:
 
 1. Split the total wait across the strategies:
-   `perStrategy = max(total / count, 2s)`. With four strategies and a 10 second wait,
-   that is 2.5 seconds each, so a completely broken locator fails in 10 seconds, not 40.
+   `perStrategy = max(total / count, minPerStrategySeconds)`. With four strategies and
+   the default 10 second wait, that is 2.5 seconds each, so a completely broken locator
+   fails in 10 seconds, not 40. Both numbers are in `framework.properties`.
 2. For each strategy, run a `WebDriverWait` that ignores `NoSuchElementException` and
    `StaleElementReferenceException`. Both mean "not ready yet", not "give up". The wait
    returns the element once it is displayed.
@@ -245,33 +250,33 @@ login.username: primary By.id: user-name failed, healed with By.name: username (
 1. **JUnit starts the test.** `BaseTest.@BeforeEach openBrowser()` runs first.
 2. **The healing report is cleared.** `HealingReport.reset()` empties the static list,
    so this test's report contains only this test's healings.
-3. **`Browser.launch()` runs.** It reads `-Dheadless` (default `true`) and `-Dbrowser`
-   (default `chrome`), builds a `ChromeOptions` with `--headless=new`, `--no-sandbox`,
-   `--disable-dev-shm-usage`, `--disable-gpu`, and starts a `ChromeDriver`. Selenium
-   Manager fetches a matching driver on the first run. It then sets the implicit wait
-   to **zero** (deliberately: an implicit wait would add its duration to every lookup
-   and hide the real timing) and the page load timeout to 30 seconds.
-4. **`DemoSite.open(browser)`** navigates to `https://the-internet.herokuapp.com` and
-   returns a `DemoSite`.
+3. **`Browser.launch()` runs.** It reads `Config.headless()` and `Config.browser()`
+   (from `framework.properties`, or `-Dheadless` / `-Dbrowser` if those are set), builds
+   a `ChromeOptions` with `--headless=new`, `--no-sandbox`, `--disable-dev-shm-usage`,
+   `--disable-gpu`, and starts a `ChromeDriver`. Selenium Manager fetches a matching
+   driver on the first run. It then sets the implicit wait to **zero** (deliberately: an
+   implicit wait would add its duration to every lookup and hide the real timing) and
+   the page load timeout to `pageLoadSeconds` (30).
+4. **`DemoSite.open(browser)`** navigates to `Config.baseUrl()`, the site named in
+   `framework.properties`, and returns a `DemoSite`.
 5. **`.home()`** returns a `HomePage`, which holds nothing but the browser.
 6. **`.formAuthentication()`** resolves the "Form Authentication" link through the
    self-healing layer (primary `By.linkText`, fallback `a[href='/login']`), clicks it,
    and returns a `FormAuthenticationPage` carrying the standard `LoginSelectors`.
-7. **`.withUsername("tomsmith")`** asks the browser to type into the username locator.
-   The browser calls `LocatorResolver.resolve`, which tries `By.id("username")` first.
-   It matches, so no healing is recorded. The field gets the text, and the page
-   returns itself.
-8. **`.withPassword("SuperSecretPassword!")`** does the same with the password locator.
-9. **`.submit()`** clicks the submit button locator and returns a `SecureAreaPage`
+7. **`.withCredentials(Credentials.standard())`** fills both fields from
+   `framework.properties`. The browser calls `LocatorResolver.resolve`, which tries
+   `By.id("username")` first; it matches, so no healing is recorded.
+8. **`.submit()`** clicks the submit button locator and returns a `SecureAreaPage`
    immediately, because the page object model of the world is not used here: the
    *next* call is what waits.
-10. **`.flashMessage()`** calls `browser.waitForTextContaining(FLASH, "secure area")`:
-    it polls `textOf(FLASH)` until the banner text contains the expected phrase or the
-    10 second budget runs out, and returns the text. The banner appears after the
-    redirect, so this is the wait, not a sleep.
-11. **The assertions run.** The banner contains "You logged into a secure area!", the
-    URL contains `/secure`, and `HealingReport.events()` is empty.
-12. **`@AfterEach closeBrowser()`** prints `HealingReport.summary()` to the console and
+9. **`.flashMessage()`** calls `browser.waitForTextContaining(FLASH, "secure area")`:
+   it polls `textOf(FLASH)` until the banner text contains the expected phrase or the
+   `waitSeconds` budget runs out, pausing `pollMillis` between polls, and returns the
+   text. The banner appears after the redirect, so this is the wait, not a sleep.
+10. **The assertions run.** The banner contains `SecureAreaPage.LOGGED_IN_FLASH`, the
+    browser is on the secure area (`isCurrentPage()`, which compares the page's own
+    `PATH`), and `HealingReport.events()` is empty.
+11. **`@AfterEach closeBrowser()`** prints `HealingReport.summary()` to the console and
     quits the browser.
 
 The second test, `wrongPasswordIsRejected`, differs at two points: `submitExpectingError()`
@@ -281,35 +286,45 @@ text says the password was invalid. Same machinery, different expectation.
 
 ## Where to add things
 
+Four recipes: a new test, a new page, a new locator strategy, a new config value. The
+rest of this file explains why the design is what it is.
+
 ### A new test
 
 A class in `src/test/java/com/ziad/seleniumdemo/`, extending `BaseTest`:
 
 ```java
-class DropdownTest extends BaseTest {
+class CheckboxesTest extends BaseTest {
 
     @Test
-    void selectsAnOptionByVisibleText() {
+    @DisplayName("A checkbox can be ticked")
+    void ticksACheckbox() {
         var page = DemoSite.open(browser)
                 .home()
                 .dropdown()
-                .selectByVisibleText("Option 2");
+                .selectByVisibleText(DropdownPage.OPTION_TWO);
 
-        assertEquals("Option 2", page.selectedOption());
+        assertEquals(DropdownPage.OPTION_TWO, page.selectedOption());
     }
 }
 ```
 
-`BaseTest` gives you `browser`, a fresh healing report and teardown. Nothing to
-register: Surefire finds `*Test` classes automatically.
+`BaseTest` gives you `browser` (fresh per test), a clean healing report, teardown, and
+`signIn()` for the account in `framework.properties`. Nothing to register: Surefire
+finds `*Test` classes automatically. Credentials come from `Credentials.standard()`,
+never from a literal, and the site's wording comes from the page class
+(`DropdownPage.OPTION_TWO`), so a test names the fact and the page owns the string.
 
 ### A new page
 
-1. Add the class in `src/main/java/com/ziad/seleniumdemo/pages/` with its locators as
-   `SelfHealingLocator` constants, one strategy per honest way of finding the control:
+1. Add the class in `src/main/java/com/ziad/seleniumdemo/pages/` with its route as a
+   `PATH` constant and its locators as `SelfHealingLocator` constants, one strategy per
+   honest way of finding the control:
 
 ```java
 public final class CheckboxesPage {
+
+    public static final String PATH = "/checkboxes";
 
     private static final SelfHealingLocator HEADING = SelfHealingLocator.of(
             "checkboxes.heading",
@@ -335,8 +350,8 @@ public CheckboxesPage checkboxes() {
 ```
 
 3. If the page needs a browser action that `Browser` does not have yet (say
-   `isChecked`), add that method to `Browser`, it is the only class allowed to touch
-   WebDriver, and use it from the page.
+   `isChecked`), add that method to `Browser`: it is the only class allowed to touch
+   WebDriver, and the page uses it from there.
 
 ### A new locator strategy
 
@@ -344,17 +359,28 @@ Add it as another argument to the locator's `of(...)` call. Order is priority: t
 first is the one that should work, the rest are honest alternatives. Do not add a
 strategy that is a guess.
 
+A whole new *set* of locators for one page is a `record` like `LoginSelectors`: group
+the locators, give the record a `standard()` factory, and add a variant that models a
+front-end change. That is what lets a test swap the set in one argument.
+
 ### A new config value
 
-One line in `Browser.launch()`, or a new system property read there:
+The value goes in `src/main/resources/framework.properties`, and a typed accessor goes
+on `core/Config`:
 
-```java
-boolean headless = Boolean.parseBoolean(System.getProperty("headless", "true"));
-int pageLoadSeconds = Integer.parseInt(System.getProperty("pageLoadTimeout", "30"));
+```properties
+retryCount=0
 ```
 
-Use it through the class that owns it (`Browser` or a page), never by reading
-`System.getProperty` inside a test.
+```java
+public static int retryCount() { return (int) positiveLong("retryCount"); }
+```
+
+Use it through `Config` (`Config.retryCount()`), never by reading `System.getProperty`
+or the environment inside a test or a page. It is already overridable for one run:
+`-DretryCount=2` through Maven, or the environment variable `RETRY_COUNT`. If CI has to
+set it, add `-DretryCount=2` to the `mvn` line in `.github/workflows/ci.yml`; the pom
+maps nothing on purpose, so there is no second list of values to keep in step.
 
 ## Running it
 
@@ -364,9 +390,15 @@ mvn test -Dheadless=false       # watch it
 mvn test -Dbrowser=firefox
 mvn test -Dtest=SelfHealingTest
 mvn test -Dheadless=false -Dtest=FormAuthenticationTest#validCredentialsOpenTheSecureArea
+mvn test -DbaseUrl=https://the-internet.herokuapp.com   # any key from the config
 ```
 
 Requirements: JDK 17, Maven, Chrome. Selenium Manager fetches the driver.
+
+Every default behind those flags is in `src/main/resources/framework.properties`, and
+`-Dkey=value` (or the environment variable `KEY_VALUE`) overrides it for one run without
+editing the file. The precedence is in `Config`: system property, then environment
+variable, then the file.
 
 
 ## What CI does, step by step

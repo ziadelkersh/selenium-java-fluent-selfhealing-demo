@@ -19,10 +19,10 @@ import org.openqa.selenium.support.ui.Select;
  * written as one readable sentence. Each interaction goes through the
  * self-healing resolver, which means no test and no page class ever calls
  * {@code driver.findElement} on its own.
+ *
+ * <p>The browser choice, headless mode and every timeout come from {@link Config}.
  */
 public final class Browser implements AutoCloseable {
-
-    private static final Duration DEFAULT_WAIT = Duration.ofSeconds(10);
 
     private final WebDriver driver;
     private final Duration wait;
@@ -34,16 +34,16 @@ public final class Browser implements AutoCloseable {
 
     /** Chrome by default, Firefox with -Dbrowser=firefox, headless unless -Dheadless=false. */
     public static Browser launch() {
-        boolean headless = Boolean.parseBoolean(System.getProperty("headless", "true"));
-        String browser = System.getProperty("browser", "chrome").toLowerCase();
+        boolean headless = Config.headless();
+        String browser = Config.browser();
 
         WebDriver driver = browser.equals("firefox") ? firefox(headless) : chrome(headless);
 
         // Explicit waits only: an implicit wait would quietly add its duration to
         // every single lookup and hide the real timing of the page.
         driver.manage().timeouts().implicitlyWait(Duration.ZERO);
-        driver.manage().timeouts().pageLoadTimeout(Duration.ofSeconds(30));
-        return new Browser(driver, DEFAULT_WAIT);
+        driver.manage().timeouts().pageLoadTimeout(Config.pageLoad());
+        return new Browser(driver, Config.interactionTimeout());
     }
 
     private static WebDriver chrome(boolean headless) {
@@ -83,8 +83,9 @@ public final class Browser implements AutoCloseable {
         return element(locator).getText().trim();
     }
 
+    /** True when any of the locator's strategies matches, without waiting for one to appear. */
     public boolean isVisible(SelfHealingLocator locator) {
-        return !driver.findElements(locator.primary()).isEmpty();
+        return LocatorResolver.isPresent(driver, locator);
     }
 
     public Browser selectByVisibleText(SelfHealingLocator locator, String option) {
@@ -96,10 +97,17 @@ public final class Browser implements AutoCloseable {
         return new Select(element(locator)).getFirstSelectedOption().getText().trim();
     }
 
-    /** Waits until the element's text contains what is expected, then returns the text. */
+    /**
+     * Waits until the element's text contains what is expected, then returns the text.
+     *
+     * <p>The pause between polls comes from {@code pollMillis}: a wait that re-asks the
+     * page as fast as the CPU allows turns a slow page into a busy loop.
+     */
     public String waitForTextContaining(SelfHealingLocator locator, String expected) {
-        var deadline = System.nanoTime() + wait.toNanos();
+        long deadline = System.nanoTime() + wait.toNanos();
+        Duration poll = Config.pollInterval();
         String last = "";
+
         while (System.nanoTime() < deadline) {
             try {
                 last = textOf(locator);
@@ -109,9 +117,20 @@ public final class Browser implements AutoCloseable {
             } catch (RuntimeException notYetThere) {
                 last = "";
             }
+            pause(poll, locator);
         }
+
         throw new AssertionError(
                 "Expected '%s' to contain '%s' but the text was '%s'".formatted(locator.name(), expected, last));
+    }
+
+    private static void pause(Duration poll, SelfHealingLocator locator) {
+        try {
+            Thread.sleep(poll.toMillis());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while waiting for " + locator.name(), interrupted);
+        }
     }
 
     public String url() {
