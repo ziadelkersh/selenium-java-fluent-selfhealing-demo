@@ -47,6 +47,36 @@ src/test/java/com/ziad/seleniumdemo/
 `core` knows nothing about the demo site. `pages` knows the site and never calls
 WebDriver directly. The tests know only `pages` and the two report classes.
 
+
+### The chain, method by method
+
+Every call returns the thing you need next. That is the whole design, so it is worth
+writing out what each one hands back and why:
+
+| Call | Returns | Why that is the next thing you need |
+| --- | --- | --- |
+| `Browser.launch()` | `Browser` | a browser with no page loaded yet |
+| `DemoSite.open(browser)` | `DemoSite` | the site root is open; the next call chooses where to go |
+| `.home()` | `HomePage` | the home page is on screen |
+| `.formAuthentication()` | `FormAuthenticationPage` | the login page is on screen, and the only sensible next actions are typing and submitting |
+| `.withUsername("tomsmith")` | `FormAuthenticationPage` | still on the login page, so the page hands itself back and the chain continues |
+| `.withPassword("...")` | `FormAuthenticationPage` | same page, same reason |
+| `.submit()` | `SecureAreaPage` | submitting navigates, so the chain continues on the page that follows |
+| `.flashMessage()` | `String` | a value to assert on, so the chain ends here |
+
+The rule behind the table: **a call returns the page you are on after it finishes.**
+If the action stays on the same page, it returns `this` and the chain keeps going. If
+it navigates, it returns the new page. If it produces a value, it returns the value
+and the chain ends.
+
+Two consequences worth knowing:
+
+- You cannot call `withUsername` after `submit()`. `SecureAreaPage` has no such
+  method, so the mistake is a compile error rather than a test that fails at run time
+  in CI at 2am.
+- A test that reads top to bottom is a user journey, and nothing in it is a variable
+  that could be in the wrong state.
+
 ## What the fluent chain buys over page objects
 
 The same login, both ways.
@@ -138,6 +168,55 @@ it in both directions:
 That second assertion is the important one. Without it, self-healing quietly becomes
 a way to never notice that the application changed.
 
+
+### The self-healing layer, in detail
+
+Four small classes, and it is worth knowing what each one holds.
+
+**`SelfHealingLocator`** — data only. A `name` (used in messages and in the report) and
+an ordered `List<By>`. `of(name, primary, fallbacks...)` builds it. `primary()` returns
+the first strategy. `withPrimaryReplacedBy(By)` returns a copy with a different first
+strategy, which is how the "the front end renamed the id" scenario is produced without
+touching the page class.
+
+**`LocatorResolver`** — the algorithm, in four steps:
+
+1. Split the total wait across the strategies:
+   `perStrategy = max(total / count, 2s)`. With four strategies and a 10 second wait,
+   that is 2.5 seconds each, so a completely broken locator fails in 10 seconds, not 40.
+2. For each strategy, run a `WebDriverWait` that ignores `NoSuchElementException` and
+   `StaleElementReferenceException`. Both mean "not ready yet", not "give up". The wait
+   returns the element once it is displayed.
+3. If the strategy that worked was not the primary, record a `HealingEvent`. If it was
+   the primary, record nothing: a locator that works as written is not news.
+4. If every strategy times out, throw `NoSuchElementException` with the locator name
+   and **every strategy tried, in order**, so the failure message says what the test
+   was looking for.
+
+**`HealingEvent`** — a Java record with four fields:
+`locatorName`, `usedStrategy` (what worked), `brokenStrategy` (the primary that did not)
+and `fallbackIndex` (1 for the first fallback, 2 for the second). Its `toString()` is
+the line printed in the console report.
+
+**`HealingReport`** — a static list of those events, with `reset()`, `events()`,
+`isHealed(name)` and `summary()`. Static because it describes the run, not a page; reset
+per test in `BaseTest` so one test cannot see another's healings.
+
+How the tests use it, in both directions:
+
+```java
+// the healing test: it happened, and here is exactly how
+assertTrue(HealingReport.isHealed("login.username"));
+assertEquals("By.id: user-name", healed.brokenStrategy());
+assertTrue(healed.usedStrategy().contains("username"));
+
+// the clean test: it did not happen
+assertTrue(HealingReport.events().isEmpty(), HealingReport.summary());
+```
+
+The second assertion is what stops self-healing from becoming a way to never notice a
+change in the application.
+
 ### The demo of it
 
 `LoginSelectors.afterFrontEndChange()` returns the same selectors with the primary
@@ -158,23 +237,46 @@ login.username: primary By.id: user-name failed, healed with By.name: username (
 - Heal silently. If a healing is not recorded and asserted somewhere, the layer is
   hiding information.
 
-## One test end to end
 
-`SelfHealingTest.renamedIdIsHealedByFallback`:
+## One test end to end, from browser to assertion
 
-1. `BaseTest.openBrowser` resets the healing report and launches Chrome headless.
-2. `DemoSite.open(browser)` goes to the site root; `.loginPage(selectors)` goes to
-   `/login` with the "renamed id" selector set.
-3. `withUsername("tomsmith")` types into the username field, which resolves through
-   the fallback and records the healing.
-4. `withPassword(...)` types into the password field, which resolves normally.
-5. `submit()` clicks the button and returns a `SecureAreaPage`.
-6. `flashMessage()` waits for the banner text and returns it; the test asserts it
-   contains "You logged into a secure area!".
-7. The test then asserts the healing was recorded, that the broken strategy was the
-   `user-name` id, that the strategy that worked was the name attribute, and that the
-   password locator was not reported.
-8. `BaseTest.closeBrowser` prints the healing summary and quits the browser.
+`FormAuthenticationTest.validCredentialsOpenTheSecureArea`, with nothing skipped:
+
+1. **JUnit starts the test.** `BaseTest.@BeforeEach openBrowser()` runs first.
+2. **The healing report is cleared.** `HealingReport.reset()` empties the static list,
+   so this test's report contains only this test's healings.
+3. **`Browser.launch()` runs.** It reads `-Dheadless` (default `true`) and `-Dbrowser`
+   (default `chrome`), builds a `ChromeOptions` with `--headless=new`, `--no-sandbox`,
+   `--disable-dev-shm-usage`, `--disable-gpu`, and starts a `ChromeDriver`. Selenium
+   Manager fetches a matching driver on the first run. It then sets the implicit wait
+   to **zero** (deliberately: an implicit wait would add its duration to every lookup
+   and hide the real timing) and the page load timeout to 30 seconds.
+4. **`DemoSite.open(browser)`** navigates to `https://the-internet.herokuapp.com` and
+   returns a `DemoSite`.
+5. **`.home()`** returns a `HomePage`, which holds nothing but the browser.
+6. **`.formAuthentication()`** resolves the "Form Authentication" link through the
+   self-healing layer (primary `By.linkText`, fallback `a[href='/login']`), clicks it,
+   and returns a `FormAuthenticationPage` carrying the standard `LoginSelectors`.
+7. **`.withUsername("tomsmith")`** asks the browser to type into the username locator.
+   The browser calls `LocatorResolver.resolve`, which tries `By.id("username")` first.
+   It matches, so no healing is recorded. The field gets the text, and the page
+   returns itself.
+8. **`.withPassword("SuperSecretPassword!")`** does the same with the password locator.
+9. **`.submit()`** clicks the submit button locator and returns a `SecureAreaPage`
+   immediately, because the page object model of the world is not used here: the
+   *next* call is what waits.
+10. **`.flashMessage()`** calls `browser.waitForTextContaining(FLASH, "secure area")`:
+    it polls `textOf(FLASH)` until the banner text contains the expected phrase or the
+    10 second budget runs out, and returns the text. The banner appears after the
+    redirect, so this is the wait, not a sleep.
+11. **The assertions run.** The banner contains "You logged into a secure area!", the
+    URL contains `/secure`, and `HealingReport.events()` is empty.
+12. **`@AfterEach closeBrowser()`** prints `HealingReport.summary()` to the console and
+    quits the browser.
+
+The second test, `wrongPasswordIsRejected`, differs at two points: `submitExpectingError()`
+clicks and then waits for a banner containing "invalid", and the assertion checks the
+text says the password was invalid. Same machinery, different expectation.
 
 ## Running it
 
@@ -188,18 +290,25 @@ mvn test -Dheadless=false -Dtest=FormAuthenticationTest#validCredentialsOpenTheS
 
 Requirements: JDK 17, Maven, Chrome. Selenium Manager fetches the driver.
 
-## What CI does
 
-`.github/workflows/ci.yml`, on every push to `main`, every pull request, and
-manually:
+## What CI does, step by step
 
-1. checkout
-2. JDK 17 (Temurin) with the Maven dependency cache
-3. `mvn -B -ntp verify -Dheadless=true -Dbrowser=chrome`
-4. upload `target/surefire-reports/` as an artefact, even on failure
+`.github/workflows/ci.yml`, triggered on every push to `main`, on every pull request
+and by hand from the Actions tab:
 
-A green tick means the five tests ran against the live site in a headless browser on
-a fresh machine.
+1. **`actions/checkout@v4`** — the repository at the pushed commit.
+2. **`actions/setup-java@v4`** — Temurin JDK 17, with the Maven dependency cache keyed
+   on `pom.xml`, so a run that does not change dependencies restores them in seconds.
+3. **`mvn -B -ntp verify -Dheadless=true -Dbrowser=chrome`** — compiles, then runs the
+   five tests in a headless Chrome that is preinstalled on the runner. `-B` is batch
+   mode (no progress bars in the log), `-ntp` drops the download progress noise.
+   Selenium Manager downloads the matching driver on the first run.
+4. **`actions/upload-artifact@v4`** — `target/surefire-reports/` (the per-test XML and
+   the text summary) is uploaded with `if: always()`, so a red run still hands over the
+   stack trace. Kept for 14 days.
+
+So a green tick means: the code compiled on a clean machine, and the five tests drove a
+real browser against the live site and passed. Not "it builds".
 
 ## Things that surprised me
 
