@@ -66,7 +66,7 @@ fails.
 
 | Run | Commit | Result | Notes |
 | --- | --- | --- | --- |
-| #1 | initial push | see the Actions tab | first run on a clean Ubuntu runner, JDK 17, headless Chrome |
+| #1 | 35c8119 | green | first run on a clean Ubuntu runner: JDK 17, headless Chrome, 5 tests, 0 failures |
 
 ### Things I would do differently
 
