@@ -310,16 +310,17 @@ register: Surefire finds `*Test` classes automatically.
 
 ```java
 public final class CheckboxesPage {
-    private static final SelfHealingLocator CHECKBOX_ONE = SelfHealingLocator.of(
-            "checkboxes.one",
-            By.cssSelector("#checkboxes input:nth-of-type(1)"),
-            By.xpath("//form[@id='checkboxes']//input[1]"));
+
+    private static final SelfHealingLocator HEADING = SelfHealingLocator.of(
+            "checkboxes.heading",
+            By.cssSelector("h3"),
+            By.tagName("h3"));
 
     private final Browser browser;
 
     CheckboxesPage(Browser browser) { this.browser = browser; }
 
-    public boolean isFirstChecked() { return browser.isChecked(CHECKBOX_ONE); }
+    public String heading() { return browser.textOf(HEADING); }
 }
 ```
 
@@ -333,8 +334,9 @@ public CheckboxesPage checkboxes() {
 }
 ```
 
-3. If the page needs a new browser action (say `isChecked`), add it to `Browser` — that
-   is the only class allowed to touch WebDriver.
+3. If the page needs a browser action that `Browser` does not have yet (say
+   `isChecked`), add that method to `Browser` — it is the only class allowed to touch
+   WebDriver — and use it from the page.
 
 ### A new locator strategy
 
