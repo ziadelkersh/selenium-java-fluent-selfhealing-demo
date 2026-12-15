@@ -278,6 +278,82 @@ The second test, `wrongPasswordIsRejected`, differs at two points: `submitExpect
 clicks and then waits for a banner containing "invalid", and the assertion checks the
 text says the password was invalid. Same machinery, different expectation.
 
+
+## Where to add things
+
+### A new test
+
+A class in `src/test/java/com/ziad/seleniumdemo/`, extending `BaseTest`:
+
+```java
+class DropdownTest extends BaseTest {
+
+    @Test
+    void selectsAnOptionByVisibleText() {
+        var page = DemoSite.open(browser)
+                .home()
+                .dropdown()
+                .selectByVisibleText("Option 2");
+
+        assertEquals("Option 2", page.selectedOption());
+    }
+}
+```
+
+`BaseTest` gives you `browser`, a fresh healing report and teardown. Nothing to
+register: Surefire finds `*Test` classes automatically.
+
+### A new page
+
+1. Add the class in `src/main/java/com/ziad/seleniumdemo/pages/` with its locators as
+   `SelfHealingLocator` constants, one strategy per honest way of finding the control:
+
+```java
+public final class CheckboxesPage {
+    private static final SelfHealingLocator CHECKBOX_ONE = SelfHealingLocator.of(
+            "checkboxes.one",
+            By.cssSelector("#checkboxes input:nth-of-type(1)"),
+            By.xpath("//form[@id='checkboxes']//input[1]"));
+
+    private final Browser browser;
+
+    CheckboxesPage(Browser browser) { this.browser = browser; }
+
+    public boolean isFirstChecked() { return browser.isChecked(CHECKBOX_ONE); }
+}
+```
+
+2. Add a method to the page that leads to it, returning the new page, so it joins the
+   chain:
+
+```java
+public CheckboxesPage checkboxes() {
+    browser.click(CHECKBOXES_LINK);
+    return new CheckboxesPage(browser);
+}
+```
+
+3. If the page needs a new browser action (say `isChecked`), add it to `Browser` — that
+   is the only class allowed to touch WebDriver.
+
+### A new locator strategy
+
+Add it as another argument to the locator's `of(...)` call. Order is priority: the
+first is the one that should work, the rest are honest alternatives. Do not add a
+strategy that is a guess.
+
+### A new config value
+
+One line in `Browser.launch()`, or a new system property read there:
+
+```java
+boolean headless = Boolean.parseBoolean(System.getProperty("headless", "true"));
+int pageLoadSeconds = Integer.parseInt(System.getProperty("pageLoadTimeout", "30"));
+```
+
+Use it through the class that owns it (`Browser` or a page), never by reading
+`System.getProperty` inside a test.
+
 ## Running it
 
 ```bash
